@@ -12,10 +12,16 @@ pub fn build(b: *std.Build) !void {
     const shared = b.option(bool, "build-shared", "Build a shared library") orelse false;
     const amalgamated = b.option(bool, "amalgamated", "Build using an amalgamated source") orelse false;
 
+    // Zig no longer bundles a libc for wasi, so build against the freestanding wasm headers.
+    const wasi = target.result.os.tag == .wasi;
+    const libc_include = b.path("crates/language/wasm/include");
+    b.addNamedLazyPath("wasi-include", libc_include);
+
     var tree_sitter = b.createModule(.{
         .target = target,
         .optimize = optimize,
-        .link_libc = true,
+        .root_source_file = if (wasi) b.path("lib/src/wasm-stdlib/malloc.zig") else null,
+        .link_libc = !wasi,
         .pic = if (shared) true else null,
     });
     const lib: *std.Build.Step.Compile = b.addLibrary(.{
@@ -48,6 +54,26 @@ pub fn build(b: *std.Build) !void {
     tree_sitter.addCMacro("_DEFAULT_SOURCE", "");
     tree_sitter.addCMacro("_BSD_SOURCE", "");
     tree_sitter.addCMacro("_DARWIN_C_SOURCE", "");
+
+    if (wasi) {
+        tree_sitter.addSystemIncludePath(libc_include);
+        // Only what libzigc and compiler_rt don't provide for wasi yet.
+        tree_sitter.addCSourceFiles(.{
+            .root = b.path("lib/src/wasm-stdlib"),
+            .files = &.{
+                "stdio.c",
+                "libc/string/strncmp.c",
+                "libc/string/strncpy.c",
+                "libc/string/stpncpy.c",
+                "libc/string/wcschr.c",
+                "libc/ctype/iswalnum.c",
+                "libc/ctype/iswalpha.c",
+                "libc/ctype/iswdigit.c",
+                "libc/ctype/iswspace.c",
+            },
+            .flags = &.{ "-std=c11", "-fvisibility=hidden" },
+        });
+    }
 
     if (wasm) {
         if (b.lazyDependency(wasmtimeDep(target.result), .{})) |wasmtime| {
@@ -129,9 +155,9 @@ pub fn wasmtimeDep(target: std.Target) []const u8 {
 }
 
 fn findSourceFiles(b: *std.Build, io: std.Io) ![]const []const u8 {
-    var sources: std.ArrayListUnmanaged([]const u8) = .empty;
+    var sources: std.ArrayList([]const u8) = .empty;
 
-    var dir = try b.build_root.handle.openDir(io, "lib/src", .{ .iterate = true });
+    var dir = try b.root.root_dir.handle.openDir(io, "lib/src", .{ .iterate = true });
     var iter = dir.iterate();
     defer dir.close(io);
 
