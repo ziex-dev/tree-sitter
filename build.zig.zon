@@ -2,7 +2,7 @@
     .name = .tree_sitter,
     .fingerprint = 0x841224b447ac0d4f,
     .version = "0.28.0",
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.18.0-dev.2031+82a9aa7f7",
     .paths = .{
         "build.zig",
         "build.zig.zon",
